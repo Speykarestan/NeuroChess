@@ -15,7 +15,19 @@ RUN python -c "import urllib.request; urllib.request.urlretrieve('https://mirror
     case "$TARGETARCH" in amd64) sha=ee9da8f9784d87432e6071b7707f22f89955ce44616b701ca4b11334757aa2ae ;; arm64) sha=cad193eecf0366709344dc7d32d5b5f686158d99ba76f6dafcc9fae8e7fb1f18 ;; *) exit 1 ;; esac && \
     echo "$sha  /tmp/sf.deb" | sha256sum -c - && dpkg-deb -x /tmp/sf.deb /tmp/engine
 
-FROM debian:bookworm-slim
+FROM assets AS native
+# Retrieve security updates from signed Debian repositories before extracting the libraries.
+RUN printf '%s\n' 'deb https://mirror.math.princeton.edu/pub/debian bookworm main' \
+        'deb https://deb.debian.org/debian-security bookworm-security main' > /tmp/updates.list && \
+    apt-get -o Dir::Etc::sourcelist=/tmp/updates.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any update && \
+    DEBIAN_FRONTEND=noninteractive apt-get -o Dir::Etc::sourcelist=/tmp/updates.list -o Dir::Etc::sourceparts=- \
+        install -y --only-upgrade --no-install-recommends libc6 libgcc-s1 libstdc++6 dash coreutils
+COPY infrastructure/runtime-files.sh /runtime-files.sh
+RUN sh /runtime-files.sh
+
+FROM scratch
+ENV PATH=/usr/local/bin:/usr/bin:/bin
+COPY --from=native /runtime/ /
 COPY --from=assets /tmp/engine/usr /usr
 COPY --from=assets /tmp/libonnxruntime.so /usr/local/lib/
 COPY --from=assets /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/

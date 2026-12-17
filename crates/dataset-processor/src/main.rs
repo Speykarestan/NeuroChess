@@ -220,6 +220,44 @@ async fn process(
 async fn main() -> Result<()> {
     persistence::logs();
     let db = persistence::database().await?;
+    if env::args().nth(1).as_deref() == Some("probe") {
+        let owns_lock: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory'
+             AND classid=0 AND objid=710528 AND granted)",
+        )
+        .fetch_one(&db)
+        .await?;
+        ensure!(owns_lock, "no active worker");
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        click(&client, "SELECT 1 FROM evaluations LIMIT 0", String::new()).await?;
+        return Ok(());
+    }
+
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let shutdown = async {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = terminate.recv() => (),
+            _ = tokio::signal::ctrl_c() => (),
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    tokio::select! {
+        result = run(&db) => return result,
+        () = shutdown => tracing::info!("stopping worker at the last durable checkpoint"),
+    }
+    // Dropping the receiver stops the bounded PGN reader. Pool senders are
+    // dropped too, so workers can drain searches and send UCI quit.
+    db.close().await;
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    Ok(())
+}
+
+async fn run(db: &PgPool) -> Result<()> {
     let mut lock = db.acquire().await?;
     let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(710528)")
         .fetch_one(&mut *lock)
@@ -241,16 +279,16 @@ async fn main() -> Result<()> {
     })
     .await?;
     sqlx::query("UPDATE jobs SET state='queued' WHERE state IN ('downloading','processing')")
-        .execute(&db)
+        .execute(db)
         .await?;
     loop {
         let job:Option<(Uuid,Value,i64)>=sqlx::query_as("UPDATE jobs SET state='downloading',error=NULL,updated_at=now() WHERE id=(SELECT id FROM jobs WHERE state='queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id,config,checkpoint").fetch_optional(&mut *lock).await?;
         if let Some((id, config, checkpoint)) = job {
             let cfg = serde_json::from_value(config).context("invalid job")?;
             tracing::info!(%id,"processing archive");
-            if let Err(e) = process(&db, &client, &pool, &root, id, cfg, checkpoint).await {
+            if let Err(e) = process(db, &client, &pool, &root, id, cfg, checkpoint).await {
                 tracing::warn!(%id,error=%e,"processing stopped");
-                sqlx::query("UPDATE jobs SET state='failed',error=$2,updated_at=now() WHERE id=$1 AND state IN ('downloading','processing')").bind(id).bind(if e.to_string().contains("checksum"){"Checksum mismatch"}else{"Processing failed. Check worker logs."}).execute(&db).await?;
+                sqlx::query("UPDATE jobs SET state='failed',error=$2,updated_at=now() WHERE id=$1 AND state IN ('downloading','processing')").bind(id).bind(if e.to_string().contains("checksum"){"Checksum mismatch"}else{"Processing failed. Check worker logs."}).execute(db).await?;
             }
         } else {
             tokio::time::sleep(Duration::from_secs(2)).await

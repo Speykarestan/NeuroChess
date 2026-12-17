@@ -130,9 +130,9 @@ services:
     mem_limit: 1100m
     cpus: 1.5
     healthcheck:
-      test: ["CMD-SHELL","test -e /proc/1/exe && test -w /datasets && test -r /keys/worker_db"]
+      test: ["CMD-SHELL","test -w /datasets && exec /entry.sh dataset-processor probe"]
       interval: 15s
-      timeout: 3s
+      timeout: 6s
       retries: 5
   neurochess-dashboard:
     <<: *default
@@ -142,6 +142,9 @@ services:
       neurochess-api: {condition: service_healthy}
     networks: [edge]
     ports: ["127.0.0.1:${DASHBOARD_PORT:-3000}:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp:size=16m]
     mem_limit: 96m
     cpus: 0.5
     healthcheck:
@@ -171,8 +174,16 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD__FILE: /keys/grafana
       GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
-    volumes: [grafana:/var/lib/grafana, grafana_keys:/keys:ro, ./infrastructure/grafana:/etc/grafana/provisioning:ro]
+    volumes:
+      - grafana:/var/lib/grafana
+      - grafana_keys:/keys:ro
+      - ./infrastructure/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./infrastructure/grafana/boards:/etc/grafana/provisioning/boards:ro
+      - ./infrastructure/grafana/datasources:/etc/grafana/provisioning/datasources:ro
     ports: ["127.0.0.1:${GRAFANA_PORT:-3001}:3000"]
     mem_limit: 512m
     cpus: 1
