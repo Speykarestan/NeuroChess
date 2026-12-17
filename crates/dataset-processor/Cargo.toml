@@ -1,0 +1,27 @@
+[package]
+name = "dataset-processor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chess-core.workspace = true
+engine-orchestrator.workspace = true
+stockfish-pool.workspace = true
+persistence.workspace = true
+sqlx.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+sha2.workspace = true
+rayon.workspace = true
+zstd.workspace = true
+polars-core.workspace = true
+polars-io.workspace = true
+reqwest.workspace = true
+tracing.workspace = true
+uuid.workspace = true
