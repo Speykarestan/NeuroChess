@@ -1,0 +1,15 @@
+**
+!Cargo.toml
+!Cargo.lock
+!crates/
+!crates/**
+!migrations/
+!migrations/**
+!tools/model-export/
+!tools/model-export/**
+!apps/dashboard/
+!apps/dashboard/**
+apps/dashboard/node_modules/
+apps/dashboard/dist/
+!infrastructure/
+!infrastructure/**
