@@ -1,0 +1,233 @@
+{
+  "title": "NeuroChess · Runtime",
+  "uid": "neurochess",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "API requests / s",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nc-prom"
+      },
+      "targets": [
+        {
+          "expr": "rate(neurochess_requests[2m])",
+          "refId": "A",
+          "legendFormat": "API requests / s"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP latency · P95 ms",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nc-prom"
+      },
+      "targets": [
+        {
+          "expr": "neurochess_p95",
+          "refId": "A",
+          "legendFormat": "HTTP latency · P95 ms"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Engine workers in use",
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nc-prom"
+      },
+      "targets": [
+        {
+          "expr": "neurochess_active",
+          "refId": "A",
+          "legendFormat": "Engine workers in use"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Engine queue",
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nc-prom"
+      },
+      "targets": [
+        {
+          "expr": "neurochess_queue",
+          "refId": "A",
+          "legendFormat": "Engine queue"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Local policy hits / s",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nc-prom"
+      },
+      "targets": [
+        {
+          "expr": "rate(neurochess_cache_hits[2m])",
+          "refId": "A",
+          "legendFormat": "Local policy hits / s"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Process RSS · MiB",
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nc-prom"
+      },
+      "targets": [
+        {
+          "expr": "neurochess_rss/1048576",
+          "refId": "A",
+          "legendFormat": "Process RSS · MiB"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Training fallbacks",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nc-prom"
+      },
+      "targets": [
+        {
+          "expr": "neurochess_fallbacks",
+          "refId": "A",
+          "legendFormat": "Training fallbacks"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Games ingested / min",
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nc-prom"
+      },
+      "targets": [
+        {
+          "expr": "delta(neurochess_games[5m])/5",
+          "refId": "A",
+          "legendFormat": "Games ingested / min"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Dataset jobs running",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nc-prom"
+      },
+      "targets": [
+        {
+          "expr": "neurochess_jobs",
+          "refId": "A",
+          "legendFormat": "Dataset jobs running"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Engine restarts",
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nc-prom"
+      },
+      "targets": [
+        {
+          "expr": "neurochess_engine_failures",
+          "refId": "A",
+          "legendFormat": "Engine restarts"
+        }
+      ]
+    }
+  ]
+}

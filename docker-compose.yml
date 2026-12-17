@@ -1,0 +1,203 @@
+name: neurochess
+x-default: &default
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  networks: [private]
+  stop_grace_period: 20s
+  logging:
+    options: {max-size: 10m, max-file: "3"}
+
+x-runtime: &runtime
+  <<: *default
+  image: neurochess-runtime:0.1.0
+  pull_policy: never
+  networks: [private, edge]
+  environment:
+    CLICKHOUSE_URL: http://clickhouse:8123/
+    RUST_LOG: info,sqlx=warn
+    DASHBOARD_ORIGIN: http://localhost:${DASHBOARD_PORT:-3000}
+    API_BIND: 0.0.0.0:8080
+  read_only: true
+  tmpfs: [/tmp:size=32m]
+  cap_drop: [ALL]
+
+services:
+  initialize:
+    image: postgres:17.5-alpine
+    entrypoint: [sh, /init.sh]
+    volumes:
+      - ./infrastructure/init.sh:/init.sh:ro
+      - keys:/keys
+      - models:/models
+      - datasets:/datasets
+      - api_keys:/api
+      - worker_keys:/worker
+      - pg_keys:/pg
+      - redis_keys:/redis
+      - ch_keys:/ch
+      - prom_keys:/prom
+      - grafana_keys:/grafana
+      - migrate_keys:/migrate
+    network_mode: none
+    restart: "no"
+  model-export:
+    image: neurochess-export:0.1.0
+    build: {context: ., dockerfile: tools/model-export/Dockerfile}
+    depends_on:
+      initialize: {condition: service_completed_successfully}
+    environment:
+      MAIA_MODELS: ${MAIA_MODELS:-rapid}
+    volumes: [models:/models]
+    networks: [edge]
+    restart: "no"
+    mem_limit: 2500m
+    cpus: 2
+  postgres:
+    <<: *default
+    image: postgres:17.5-alpine
+    depends_on: {initialize: {condition: service_completed_successfully}}
+    environment:
+      POSTGRES_DB: neuro
+      POSTGRES_USER: neuro
+      POSTGRES_PASSWORD_FILE: /keys/postgres
+    volumes: [pg:/var/lib/postgresql/data, pg_keys:/keys:ro]
+    mem_limit: 512m
+    cpus: 1
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U neuro -d neuro"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    <<: *default
+    image: redis:7.4.5-alpine
+    depends_on: {initialize: {condition: service_completed_successfully}}
+    entrypoint: [sh, -ec]
+    command: ['exec docker-entrypoint.sh redis-server --requirepass "$$(cat /keys/redis)" --maxmemory 96mb --maxmemory-policy allkeys-lfu --appendonly yes']
+    volumes: [redis:/data, redis_keys:/keys:ro]
+    mem_limit: 192m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD-SHELL",'REDISCLI_AUTH=$$(cat /keys/redis) redis-cli ping | grep PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  clickhouse:
+    <<: *default
+    image: clickhouse/clickhouse-server:25.8.12.129
+    depends_on: {initialize: {condition: service_completed_successfully}}
+    entrypoint: [sh, -ec]
+    command: ['export CLICKHOUSE_PASSWORD="$$(cat /keys/clickhouse)" && exec /entrypoint.sh']
+    environment: {CLICKHOUSE_USER: neuro}
+    volumes: [ch:/var/lib/clickhouse, ch_keys:/keys:ro]
+    mem_limit: 1500m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD-SHELL",'clickhouse-client --user neuro --password "$$(cat /keys/clickhouse)" --query "SELECT 1"']
+      interval: 10s
+      timeout: 6s
+      retries: 20
+  migrate:
+    <<: *runtime
+    build: {context: ., dockerfile: infrastructure/Dockerfile}
+    restart: "no"
+    command: [api, migrate]
+    networks: [private]
+    depends_on: {postgres: {condition: service_healthy}}
+    volumes: [migrate_keys:/keys:ro]
+  neurochess-api:
+    <<: *runtime
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      model-export: {condition: service_completed_successfully}
+    volumes: [api_keys:/keys:ro, models:/models:ro]
+    ports: ["127.0.0.1:${API_PORT:-8080}:8080"]
+    mem_limit: 1800m
+    cpus: 4
+    healthcheck:
+      test: ["CMD", "api","probe"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+  neurochess-dataset-worker:
+    <<: *runtime
+    command: [dataset-processor]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      clickhouse: {condition: service_healthy}
+    volumes: [worker_keys:/keys:ro, datasets:/datasets]
+    mem_limit: 1100m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD-SHELL","test -e /proc/1/exe && test -w /datasets && test -r /keys/worker_db"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+  neurochess-dashboard:
+    <<: *default
+    image: neurochess-dashboard:0.1.0
+    build: {context: ., dockerfile: apps/dashboard/Dockerfile}
+    depends_on:
+      neurochess-api: {condition: service_healthy}
+    networks: [edge]
+    ports: ["127.0.0.1:${DASHBOARD_PORT:-3000}:8080"]
+    mem_limit: 96m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD","wget","-q","-O","/dev/null","http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  prometheus:
+    <<: *default
+    image: prom/prometheus:v3.5.1
+    networks: [edge]
+    depends_on: {initialize: {condition: service_completed_successfully}}
+    volumes: [./infrastructure/prometheus.yml:/etc/prometheus/prometheus.yml:ro, ./infrastructure/alerts.yml:/etc/prometheus/alerts.yml:ro, prom_keys:/keys:ro, prom:/prometheus]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+    mem_limit: 400m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD","wget","-q","-O","/dev/null","http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 6
+  grafana:
+    <<: *default
+    image: grafana/grafana:12.3.2
+    networks: [edge]
+    depends_on: {prometheus: {condition: service_healthy}}
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /keys/grafana
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes: [grafana:/var/lib/grafana, grafana_keys:/keys:ro, ./infrastructure/grafana:/etc/grafana/provisioning:ro]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3001}:3000"]
+    mem_limit: 512m
+    cpus: 1
+    healthcheck:
+      test: ["CMD","wget","-q","-O","/dev/null","http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+networks:
+  private: {internal: true}
+  edge: {}
+volumes:
+  keys:
+  api_keys:
+  worker_keys:
+  pg_keys:
+  redis_keys:
+  ch_keys:
+  prom_keys:
+  grafana_keys:
+  migrate_keys:
+  models:
+  datasets:
+  pg:
+  redis:
+  ch:
+  prom:
+  grafana:

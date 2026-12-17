@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: NeuroChess
+    type: file
+    options:
+      path: /etc/grafana/provisioning/boards

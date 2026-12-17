@@ -1,0 +1,19 @@
+groups:
+  - name: neurochess
+    rules:
+      - alert: EngineUnavailable
+        expr: up{job="neurochess"} == 0 or neurochess_healthy == 0
+        for: 1m
+        annotations: {summary: "Inspect API startup and model parity logs"}
+      - alert: EngineSaturated
+        expr: neurochess_queue > 0
+        for: 1m
+        annotations: {summary: "Reduce offline demand or adjust worker limits"}
+      - alert: BackendLatency
+        expr: neurochess_p95 > 800
+        for: 5m
+        annotations: {summary: "Check search budgets and CPU saturation"}
+      - alert: RequestsFailing
+        expr: rate(neurochess_errors[5m]) > 0
+        for: 2m
+        annotations: {summary: "Inspect API request IDs in structured logs"}
