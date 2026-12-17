@@ -1,0 +1,61 @@
+name: Quality
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "3"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24.14.0
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a
+      - run: docker compose config --quiet
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --workspace --release --locked
+      - run: target/release/api schema > target/openapi.json
+      - name: Validate dashboard and OpenAPI contract
+        working-directory: apps/dashboard
+        run: |
+          npm ci
+          npm run schema
+          git diff --exit-code -- src/schema.d.ts
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+          npm audit --audit-level=high
+      - name: Scan dependencies
+        run: |
+          docker run --rm -v "$PWD:/src:ro" aquasec/trivy@sha256:cffe3f5161a47a6823fbd23d985795b3ed72a4c806da4c4df16266c02accdd6f fs --db-repository ghcr.io/aquasecurity/trivy-db:2 --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --skip-dirs /src/target --skip-dirs /src/apps/dashboard/node_modules /src
+      - name: Start the real CPU stack
+        run: |
+          docker compose up -d --build --wait --wait-timeout 900
+          docker compose ps
+          python tests/smoke.py --ingest
+          python tests/restart.py --outage
+      - name: Scan application images
+        run: |
+          for name in dashboard runtime
+          do
+            docker image save -o "$RUNNER_TEMP/$name.tar" "neurochess-$name:0.1.0"
+            docker run --rm -v "$RUNNER_TEMP/$name.tar:/image.tar:ro" aquasec/trivy@sha256:cffe3f5161a47a6823fbd23d985795b3ed72a4c806da4c4df16266c02accdd6f image --input /image.tar --db-repository ghcr.io/aquasecurity/trivy-db:2 --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+          done
+      - name: Exercise browser workflow
+        working-directory: apps/dashboard
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:browser

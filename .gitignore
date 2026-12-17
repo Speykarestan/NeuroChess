@@ -13,6 +13,11 @@ datasets/
 *.pt
 *.pgn.zst
 *.parquet
+*.dump
+*.safetensors
+*.pth
+.venv-*/
+.ruff_cache/
 __pycache__/
 .venv/
 *.tsbuildinfo
