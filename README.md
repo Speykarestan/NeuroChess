@@ -1,224 +1,100 @@
-NeuroChess
-A high-performance, Rust-powered chess simulation engine with rating-conditioned human behavior modeling.
+# NeuroChess
 
+NeuroChess is a local chess training and research app. Play a timed game against a rating-conditioned Maia 2 opponent, review a completed PGN with Stockfish, or build empirical profiles from the Lichess archive. Training takes place on the independent board. The browser extension is deferred.
 
+## Start locally
 
+Use Docker with Linux containers, BuildKit and a recent Compose v2. The tested host used Docker Desktop on Windows with 8 logical CPUs and about 8 GiB available to Docker. Allow additional disk space for Rust compilation, Python wheels, model weights and any archives you select. The first build requires internet access and can take tens of minutes.
 
-Overview
-NeuroChess is a chess simulation platform designed to reproduce realistic human decision-making across different rating levels, playing styles, time controls, and game phases. It combines Maia 2 neural move prediction, Stockfish position evaluation, and statistical profiles derived from real human games.
+Run from the repository root in PowerShell or a POSIX shell.
 
-The platform targets sub-second response times and provides an independent Rust backend, web management dashboard, and browser extension for authorized training and analysis environments.
-Project status: Early development. The architecture, features, commands, and performance targets below describe the planned system, not verified implementation results.
-
-Core Features
-- Rating-conditioned human opponent simulation using Maia 2.
-- Configurable ELO, playing style, and statistical move-quality profiles.
-- Context-aware inaccuracies, mistakes, and blunders.
-- Opening, middlegame, and endgame behavior modeling.
-- Historical game ingestion and statistical calibration.
-- Stockfish evaluation through reusable UCI engine pools.
-- Adaptive search depth and computational budgets for timed practice.
-- Independent dashboard and browser extension.
-- Docker-based deployment and reproducible benchmarks.
-Architecture
-```mermaid
-flowchart TD
-    UI[Web Dashboard] --> API[Rust API - Axum and Tokio]
-    EXT[Training Extension] --> API
-    API --> ORCH[Engine Orchestrator]
-    ORCH --> MAIA[Maia 2 - ONNX Runtime]
-    ORCH --> SF[Stockfish UCI Pool]
-    ORCH --> BE[Human Behavior Engine]
-    ORCH --> TM[Time Manager]
-    BE --> PROFILES[Versioned Rating Profiles]
-    DATA[Lichess PGN Dataset] --> WORKER[Offline Dataset Processor]
-    WORKER --> CLASS[Move Classification and Statistics]
-    CLASS --> PROFILES
-    WORKER --> PARQUET[Parquet and ClickHouse]
-    API --> DB[PostgreSQL and Redis]
-```
-The initial architecture is a modular monolith with an isolated offline data-processing worker. Latency-sensitive inference must not depend on synchronous analytical database queries.
-Technology Stack
-Component	Technology
-Backend	Rust, Edition 2024
-API	Axum, Tokio, REST, OpenAPI
-Chess rules	Shakmaty
-Human prediction	Maia 2
-Neural inference	ONNX Runtime, ort
-Position evaluation	Stockfish, UCI
-Parallel processing	Rayon
-Dataset processing	pgn-reader, zstd, Polars
-Dataset storage	PGN, Parquet
-Database	PostgreSQL
-Analytics	ClickHouse
-Cache	Redis / in-memory cache
-Dashboard	React, TypeScript, Vite
-Design system	Tailwind CSS, shadcn/ui
-Extension	WXT, Manifest V3
-Observability	Prometheus, Grafana
-Deployment	Docker Compose
-CI/CD	GitHub Actions
-Human Behavior Modeling
-Behavior profiles are derived from historical human games and conditioned on player rating, opponent rating, time control, game phase, and position complexity.
-
-Each profile may contain move-quality distributions, average centipawn loss, accuracy, opening preferences, tactical tendencies, and win/draw/loss distributions.
-Move Classification
-Classification	Description
-Brilliant	Exceptional tactical or positional move
-Great	Critical or highly impactful move
-Best	Highest-evaluated move
-Excellent	Near-optimal move
-Good	Reasonable move with limited evaluation loss
-Book	Recognized opening theory
-Inaccuracy	Minor evaluation loss
-Mistake	Significant evaluation loss
-Blunder	Critical evaluation loss
-Classification combines centipawn loss, win probability loss, tactical analysis, and positional context. Book status is tracked separately from move quality. Classification rules are independently defined and do not claim exact parity with proprietary third-party algorithms.
-
-Move-quality distributions are statistical targets across multiple simulated games, not mandatory per-game quotas. Rating and outcome targets must be calibrated against independent evaluation games. Expected Elo score is distinct from win probability because draws contribute half a point.
-Neural Inference
-Maia 2 is the initial human move prediction model. The planned integration includes ONNX export, Rust inference, model preloading, CPU execution, optional GPU acceleration, version management, and output parity tests against the original PyTorch implementation.
-
-Python is reserved primarily for model preparation, training, and export. ONNX compatibility and numerical parity must be verified before production use.
-Chess Evaluation and Time Management
-Stockfish provides position evaluation through the UCI protocol. The engine runtime uses pre-warmed workers, bounded concurrency, configurable search budgets, iterative deepening, cancellation, soft and hard deadlines, and legal fallback moves for timed practice environments.
-
-Search depth is adaptive rather than guaranteed within a fixed time budget. Performance is measured on documented hardware under specified concurrency and workload conditions.
-Dataset Pipeline
-Primary resources:
-- Lichess Open Database
-- Maia Chess
-- Maia 2
-- Stockfish
-Processing stages:
-1. Download and verify compressed PGN files.
-2. Stream, validate, and normalize game records.
-3. Extract ratings, time controls, and game metadata.
-4. Reconstruct legal board positions.
-5. Evaluate and classify historical moves.
-6. Generate rating-conditioned statistical profiles.
-7. Store processed data in Parquet and analytical storage.
-8. Validate against independent held-out games.
-The pipeline must support bounded memory, parallel processing, checkpointing, resumable jobs, and dataset versioning. Begin with representative samples before scaling to larger datasets. Large datasets and model weights must not be committed directly to Git.
-Management Dashboard
-Planned modules:
-- Engine configuration and health.
-- ELO and behavior profile management.
-- Move-quality distribution visualization.
-- Dataset ingestion and processing status.
-- Model management and versioning.
-- Interactive training board and completed-game analysis.
-- Benchmark results and latency monitoring.
-- Configuration import and export.
-Browser Extension
-A lightweight Manifest V3 client for authorized practice and analysis environments. It connects to the backend API and provides training profile selection, position analysis, configuration synchronization, and connection health monitoring. The extension is not intended for unauthorized assistance during competitive online games.
-Repository Structure
-NeuroChess/
-├── apps/
-│   ├── dashboard/
-│   └── extension/
-├── crates/
-│   ├── api/
-│   ├── chess-core/
-│   ├── engine-orchestrator/
-│   ├── maia-runtime/
-│   ├── stockfish-pool/
-│   ├── behavior-engine/
-│   ├── move-classifier/
-│   ├── rating-calibration/
-│   ├── time-manager/
-│   ├── search-controller/
-│   ├── opening-book/
-│   ├── dataset-processor/
-│   └── statistics/
-├── tools/model-export/
-├── models/
-├── datasets/
-├── benchmarks/
-├── migrations/
-├── infrastructure/
-├── docs/architecture/
-├── tests/
-├── .github/workflows/
-├── AGENTS.md
-├── Cargo.toml
-├── Cargo.lock
-├── rust-toolchain.toml
-├── docker-compose.yml
-├── .env.example
-├── .gitignore
-└── README.md
-Getting Started
-Prerequisites
-- Git
-- Docker Engine or Docker Desktop
-- Docker Compose v2
-- Optional: Rust stable, Node.js LTS, and Python for local development and model preparation.
-Installation
-The following commands are the intended setup after the initial infrastructure is implemented.
-git clone https://github.com/Speykarestan/NeuroChess.git
-cd NeuroChess
-cp .env.example .env
+```sh
+docker compose config --quiet
 docker compose up -d --build
-Check service status and logs:
 docker compose ps
-docker compose logs -f
-Stop the platform:
-docker compose down
-Planned Service Endpoints
-Service	Address
-Dashboard	http://localhost:3000
-Engine API	http://localhost:8080
-Swagger UI	http://localhost:8080/swagger-ui
-Health	http://localhost:8080/health
-Readiness	http://localhost:8080/ready
-Grafana	http://localhost:3001
-Prometheus	http://localhost:9090
-Database services remain internal to the Docker network by default. Local development endpoints should bind to loopback unless explicitly configured otherwise.
-Local Development
-rustup update stable
-rustup default stable
-rustup component add rustfmt clippy
-cargo build --workspace
-cargo build --workspace --release
-cargo test --workspace
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-Performance Targets
-Metric	Initial target
-End-to-end P95 latency	< 1,000 ms
-Backend P95 latency	< 800 ms
-Legal move rate	100% in non-terminal valid positions
-Rating calibration error	< 100 rating points
-Move distribution error	< 5 percentage points per class
-Win-rate calibration error	< 5 percentage points
-API availability	99.9%
-These are engineering objectives, not measured results. Benchmarks must report hardware, concurrency, model version, dataset version, and cold/warm execution conditions.
-Engineering Principles
-- Rust-first production runtime and explicit module boundaries.
-- Bounded concurrency, memory consumption, and queue sizes.
-- No blocking CPU workloads on asynchronous executor threads.
-- Preloaded models and reusable engine instances.
-- Explicit cancellation, timeout, and graceful shutdown policies.
-- Reproducible tests with seeded randomness.
-- Versioned model, dataset, and behavior configurations.
-- Structured logging and observability.
-- No duplicate implementations or unnecessary dependencies.
-Testing and Security
-Testing includes unit and integration tests, Perft, chess legality, UCI protocol validation, neural inference parity, dataset integrity, statistical calibration, API contracts, concurrency tests, and latency benchmarks.
+docker compose exec neurochess-api cat /keys/admin
+```
 
-Security requirements include authentication, strict input validation, rate limiting, resource limits, restricted database access, environment-based secret management, dependency scanning, checksum verification, and non-root containers where supported.
-Roadmap
-- [ ] Phase 0 — Rust workspace, architecture, Docker, and CI/CD.
-- [ ] Phase 1 — Chess core, FEN/PGN support, and Stockfish integration.
-- [ ] Phase 2 — Maia 2 ONNX export, inference, and parity validation.
-- [ ] Phase 3 — Dataset ingestion, move classification, and statistics.
-- [ ] Phase 4 — Human behavior profiles and rating calibration.
-- [ ] Phase 5 — Adaptive search, resource management, and benchmarks.
-- [ ] Phase 6 — Dashboard, training board, and browser extension.
-- [ ] Phase 7 — Security audit, load testing, documentation, and release automation.
-Responsible Use
-NeuroChess is intended for chess training, human behavior research, rating-based opponent simulation, completed-game analysis, engine benchmarking, and educational applications. Unauthorized engine assistance during competitive online chess games is outside the intended scope.
-License
-The project license has not yet been selected. Third-party dependencies, datasets, model weights, and engines remain subject to their respective licenses. Review all applicable obligations, including Stockfish's GPL requirements, before redistribution.
-NeuroChess — Modeling human decisions, not just optimal moves.
+Open [the dashboard](http://localhost:3000), paste the last command's output into **Access key** and choose **Connect**. Keep the key private. Use `/keys/operator` for ordinary play and research or `/keys/viewer` for read access. Sessions expire after an hour and end on API restart.
+
+| Service | Address |
+| --- | --- |
+| Dashboard | [localhost:3000](http://localhost:3000) |
+| API reference | [localhost:8080/swagger-ui](http://localhost:8080/swagger-ui) · [OpenAPI JSON](http://localhost:8080/openapi.json) · [Readiness](http://localhost:8080/ready) |
+| Grafana | [NeuroChess runtime dashboard](http://localhost:3001/d/neurochess) |
+| Prometheus | [Local targets](http://localhost:9090/targets) |
+
+Grafana uses the username `admin`. Retrieve its separate password with `docker compose exec grafana cat /keys/grafana`. Its Prometheus data source and dashboard are provisioned automatically. Databases have no published ports.
+
+The single [Compose file](docker-compose.yml) runs eight persistent services. The initializer, migration and model exporter exit successfully after completing their work. Named volumes retain data, model artifacts and generated keys. Use `docker compose stop` to pause the installation. Keep the volumes and their keys together. See [backup and recovery](Docs/architecture/DATABASE.md).
+
+## Try a workflow
+
+1. **Training Board** offers a clock, ratings, seed and playing style. Start as White, then drag a piece or enter a UCI move such as `e2e4`. Rotate the display, claim an eligible draw, resign, or finish the game. Export the PGN or open **Move Analysis**.
+2. **Move Analysis** accepts one completed standard game. Inspect engine lines, losses and the independent move labels. [Classification rules](Docs/architecture/ENGINE.md) explain their meaning and limitations.
+3. **Datasets** lists published months. For a small run choose January 2013, all speeds, a 100% sample, training and a cap of two games. The cap bounds scoring work. Download size is still the entire compressed month. Follow progress and review statistics under **Processing Jobs**.
+4. Save a versioned **Behavior Profile** or **Rating Profile** with a completed training sample. For **Calibration**, create a separate blitz holdout job and choose a rating band present in that job. A two-game trial only tests the workflow. Treat rating estimates as specific to the configured opponent pool.
+5. Use **Benchmarks** for engine timing, **System Health** for current measurements and **Engine Configuration** to adjust resource budgets. Configuration saves warm a replacement runtime before activating a new version.
+
+## Configuration and model preparation
+
+Defaults require no local environment file. Set only the desired overrides in your own `.env` using [.env.example](.env.example) as a reference. Existing files are left in place. Custom ports change the addresses above. Rerun the startup command after changes.
+
+The CPU exporter verifies the Rapid checkpoint, generates the ONNX graph and compares five legal policies with PyTorch. The Rust API repeats parity checks against the saved reference. Select `MAIA_MODELS=rapid,blitz` to prepare both variants and select the active one in Engine Configuration. [Model sources, hashes and encoding](Docs/architecture/ENGINE.md) are documented. Archive ingestion always requires an explicit request.
+
+## Architecture and verification
+
+The [system design](Docs/architecture/SYSTEM_DESIGN.md) describes the Rust 2024 workspace, Axum API, separate offline worker, React dashboard and local monitoring. PostgreSQL holds application state. Moka and Redis cache deterministic inference. Parquet and ClickHouse hold historical evaluations.
+
+| Topic | Guide |
+| --- | --- |
+| Runtime and API | [Engine](Docs/architecture/ENGINE.md) · [API](Docs/architecture/API.md) · [Cache](Docs/architecture/CACHE.md) |
+| Operations | [Data pipeline](Docs/architecture/DATA_PIPELINE.md) · [Storage](Docs/architecture/DATABASE.md) · [Security](Docs/architecture/SECURITY.md) |
+| Evidence | [Measurements](Docs/architecture/PERFORMANCE.md) · [Implementation checks](Docs/IMPLEMENTATION.md) · [CI workflow](.github/workflows/quality.yml) |
+
+For a running installation on the default ports, use Python 3.11 or later. These checks write local game, review and job records. The restart check additionally publishes a configuration version and interrupts active sessions. Run that check on an isolated installation.
+
+```sh
+python tests/smoke.py --ingest
+python tests/restart.py
+python benchmarks/training.py --moves 50 --concurrency 1
+```
+
+For source checks use the pinned Rust toolchain, Node 24 and the committed lockfiles.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --workspace --release --locked
+cd apps/dashboard
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npx playwright install chromium
+npm run test:browser
+```
+
+The optional ignored Rust integration tests require a disposable migrated PostgreSQL database, Redis, the prepared model volume, ONNX Runtime and Stockfish. Supply `DATABASE_URL`, `REDIS_URL`, `MODEL_DIR`, `ORT_DYLIB_PATH` and the engine path where required, then run `cargo test --workspace --locked -- --ignored`. See [the HTTP contract](Docs/architecture/API.md) to regenerate dashboard types.
+
+## Troubleshooting
+
+- **Slow first boot** — inspect `docker compose ps -a` and `docker compose logs --tail 80 model-export migrate neurochess-api`. Ensure Docker can reach package mirrors, the CSSLab checkpoint host and registries. A CPU-only machine can log a GPU discovery warning.
+- **Access denied** — reopen the dashboard and exchange the appropriate role key. A viewer cannot start games. A stale settings or game version requires a refresh.
+- **No archive list** — check connectivity to database.lichess.org. January 2013 has a pinned digest. A failed transfer can be resumed from Processing Jobs. Check free disk before selecting recent months.
+- **Empty graphs** — check the Prometheus targets, wait for the ten-second scrape and make a training request. Rate panels require multiple samples.
+- **Port conflicts** — change the port variables described in the environment example and rerun Compose. Keep the bindings on loopback.
+
+## Scope and licenses
+
+The tested path uses CPU Rapid and Linux amd64 containers on Windows. The training board plays White. Standard insufficient-material detection has limits for arbitrary locked positions. Experimental behavior settings and small samples do not establish strength equivalence across rating systems. Use this application for independent practice and completed games. Live competitive assistance and third-party board automation are outside the scope.
+
+The project license remains undecided. Before redistribution review all dependency and weight terms, including the following.
+
+- [Stockfish](https://github.com/official-stockfish/Stockfish) is GPLv3. The image uses the [Debian 15.1-4 package](https://sources.debian.org/src/stockfish/15.1-4/) with its embedded network. Provide the required corresponding source when distributing binaries.
+- [Shakmaty and pgn-reader](https://github.com/niklasf/shakmaty) use GPL-3.0-or-later. Their licenses affect distribution of linked software.
+- [Maia 2](https://github.com/CSSLab/maia2) publishes its code under MIT. Check the pretrained artifact terms separately. [ONNX Runtime](https://github.com/microsoft/onnxruntime) uses MIT and [PyTorch](https://github.com/pytorch/pytorch) uses a BSD-style license.
+- The [Lichess database](https://database.lichess.org/) and [opening lines](https://github.com/lichess-org/chess-openings/tree/48a8c0e733facfdc9a3723fe882e51ec28014074) are CC0. The opening tables and their dedication are included under `crates/chess-core/openings`.
+- Check the separate service terms for [Redis 7.4](https://redis.io/legal/licenses/), [Grafana](https://grafana.com/licensing/), [ClickHouse](https://github.com/ClickHouse/ClickHouse), [PostgreSQL](https://www.postgresql.org/about/licence/) and [Prometheus](https://github.com/prometheus/prometheus).

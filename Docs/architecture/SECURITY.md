@@ -1,0 +1,21 @@
+# Local security model
+
+Keep the Docker daemon and host account trusted. Only loopback ports for the dashboard, API, Prometheus and Grafana are published. Databases use a private bridge. No container needs the Docker socket. Non-root Rust services use a read-only root filesystem, a bounded temporary directory, dropped capabilities, explicit resource ceilings and dedicated runtime roles.
+
+The one-shot initializer creates 256-bit random role, store and monitoring keys on first use. Each service mounts only its assigned keys. The master keys volume is available to the initializer alone. User-facing secrets are opaque access keys, with no platform password table. Grafana manages its own credentials. Sessions are held by digest for an hour, disappear on API restart and can be individually revoked. The browser keeps only its short-lived session in sessionStorage. Local API sessions do not use cookies. CORS has an explicit origin and the dashboard CSP disallows third-party scripts and frames. Do not copy a key into a URL, source file, image or issue.
+
+The authorization boundary is a role. Viewers can read, operators can initiate work, and administrators can also reconfigure the runtime. Games and reports are role-scoped. The system has no public signup or external identity provider. A shared role key represents a single trusted local principal. Redis limits writes with a conservative local fallback. Direct peers have independent limits. Arbitrary forwarded IPs are ignored.
+
+Only fixed artifact hosts, checked identifiers and typed moves reach external adapters. Subprocesses use argument arrays and UCI on stdin. The monthly worker limits archive and decompressed sizes, filters invalid records and checks published SHA-256 values. PyTorch uses weights_only after source verification. The local model volume and deployment configuration are trusted inputs. Keep their write access restricted. Generated graphs are verified against their local manifests and parity fixtures. There is no upload or arbitrary command endpoint.
+
+Structured logs omit authorization headers and bodies. Container logs rotate at 10 MB with three files. Application audit records, games, reports and archives persist until an operator deliberately archives them. No automatic data deletion is configured. Preserve encrypted backups before any maintenance. The GitHub workflow builds and tests without deploying, and uses read-only repository permissions.
+
+## Validation scope
+
+The local check on 17 December 2026 ran npm audit, cargo audit and Trivy. npm reported zero vulnerabilities. The RustSec scan of 361 locked dependencies reported no known vulnerability and two maintenance warnings, [chrono](https://rustsec.org/advisories/RUSTSEC-2026-0543) and [chrono-tz](https://rustsec.org/advisories/RUSTSEC-2026-0555) in the Polars dependency tree. No patched version was proposed. The Windows host lacked a native Cargo registry index for the separate yank check. Compilation, tests and Clippy used the pinned Rust toolchain in Linux containers.
+
+Trivy found no High or Critical advisories in Cargo.lock, package-lock.json or the final recognized OS packages of the dashboard and Rust runtime images. The Debian runtime carries the exact required shared libraries, a shell, cat, Stockfish and application binaries. The build preserves Debian package records and copyright files. Alpine uses its signed main repository for Nginx and security updates. The application images are rebuilt in CI and scanned before the browser test. The scan does not cover every third-party service image, the complete model preparation environment or all native binaries copied outside package management.
+
+The integration checks exercise anonymous access, viewer restrictions, session revocation, stale versions, role-separated database connections, invalid moves, unfinished PGNs and shared-cache recovery. Run `python tests/restart.py --outage` on an isolated local stack to also stop Redis temporarily and confirm uncached play and recovery. The script starts Redis again in a finally block.
+
+Role keys are generated with OS entropy. Password hashing is outside the custom API because it stores no user passwords. Protect volume access and shell history. Keep database dumps off the repository even when an ignore rule is present.
