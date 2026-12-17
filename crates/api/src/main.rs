@@ -188,6 +188,7 @@ async fn shutdown() {
 #[tokio::main(worker_threads = 3)]
 async fn main() -> anyhow::Result<()> {
     match env::args().nth(1).as_deref() {
+        Some("migrate") => return persistence::provision().await,
         Some("probe") => {
             reqwest::Client::new()
                 .get("http://127.0.0.1:8080/ready")

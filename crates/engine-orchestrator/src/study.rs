@@ -33,7 +33,11 @@ pub async fn evaluate(pool: &Pool, g: &Game, mv: &str, nodes: u32) -> Result<Rev
         .find(|l| l.mv == result.best)
         .context("no best score")?;
     let extra;
-    let played = if let Some(line) = result.lines.iter().find(|l| l.mv == mv && (l.bound.is_none() || l.mv==result.best)) {
+    let played = if let Some(line) = result
+        .lines
+        .iter()
+        .find(|l| l.mv == mv && (l.bound.is_none() || l.mv == result.best))
+    {
         line
     } else {
         extra = pool.search(g, deadline, 1, Some(mv), Some(nodes)).await?;

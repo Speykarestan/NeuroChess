@@ -4,7 +4,7 @@ use redis::{
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx_postgres::{PgPool, PgPoolOptions};
 use std::{env, sync::Arc, time::Duration};
 use tokio::{
     sync::Mutex,
@@ -30,8 +30,53 @@ pub async fn database() -> anyhow::Result<PgPool> {
         .acquire_timeout(Duration::from_secs(3))
         .connect(&env::var("DATABASE_URL")?)
         .await?;
-    sqlx::migrate!("../../migrations").run(&db).await?;
+    if env::var("NC_MIGRATED").as_deref() == Ok("1") {
+        return Ok(db);
+    }
+    let migrations = env::var_os("MIGRATIONS_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations")
+        });
+    sqlx_core::migrate::Migrator::new(migrations.as_path())
+        .await?
+        .run(&db)
+        .await?;
     Ok(db)
+}
+/// Compose only. Share no schema-owner credentials with long-running clients.
+pub async fn provision() -> anyhow::Result<()> {
+    let db = database().await?;
+    let mut tx = db.begin().await?;
+    for (role, file) in [("nc_api", "api_db"), ("nc_worker", "worker_db")] {
+        let password = std::fs::read_to_string(format!("/keys/{file}"))?;
+        anyhow::ensure!(
+            password.len() == 64 && password.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid database secret"
+        );
+        sqlx::query(
+            "SELECT set_config('neuro.role_name',$1,true),set_config('neuro.login_key',$2,true)",
+        )
+        .bind(role)
+        .bind(password)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DO $block$ DECLARE role_name text := current_setting('neuro.role_name');
+            BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=role_name) THEN
+              EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L',role_name,current_setting('neuro.login_key'));
+            END IF; END $block$").execute(&mut *tx).await?;
+    }
+    sqlx::raw_sql(
+        "GRANT SELECT, INSERT ON snapshots, reports TO nc_api;
+        GRANT INSERT ON audit TO nc_api;
+        GRANT SELECT, INSERT, UPDATE ON games,jobs TO nc_api;
+        GRANT SELECT, UPDATE ON jobs TO nc_worker;
+        GRANT SELECT, INSERT ON ingested TO nc_worker;",
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 pub async fn latest(db: &PgPool, kind: &str, name: &str) -> sqlx::Result<(i32, Value)> {
     sqlx::query_as("SELECT version,body FROM snapshots WHERE kind=$1 AND name=$2 ORDER BY version DESC LIMIT 1")
@@ -92,7 +137,7 @@ impl Shared {
         let config = ConnectionManagerConfig::new()
             .set_number_of_retries(0)
             .set_connection_timeout(Some(Duration::from_millis(100)))
-            .set_response_timeout(Some(Duration::from_millis(60)));
+            .set_response_timeout(Some(Duration::from_millis(125)));
         let conn = timeout(
             Duration::from_millis(150),
             self.client.get_connection_manager_with_config(config),
@@ -163,6 +208,10 @@ mod tests {
         );
         assert_ne!(a?, b?);
         assert_eq!(latest(&db, "rating", &key).await?.0, 1);
+        sqlx::query("DELETE FROM snapshots WHERE kind='rating' AND name=$1 AND body='null'::jsonb")
+            .bind(&key)
+            .execute(&db)
+            .await?;
         let cache = Shared::new(&env::var("REDIS_URL")?)?;
         assert!(cache.ping().await);
         cache.put(&key, "test", 1).await;

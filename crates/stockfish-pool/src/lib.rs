@@ -226,7 +226,7 @@ impl Engine {
         timeout(Duration::from_secs(8), async {
             e.send("uci").await?;
             let mut verified = false;
-            let mut network=false;
+            let mut network = false;
             let mut wdl = false;
             loop {
                 let line = e.line().await?;
@@ -236,7 +236,9 @@ impl Engine {
                 if line == format!("id name {ENGINE}") {
                     verified = true
                 }
-                if line=="option name EvalFile type string default nn-ad9b42354671.nnue" {network=true;}
+                if line == "option name EvalFile type string default nn-ad9b42354671.nnue" {
+                    network = true;
+                }
                 if line.starts_with("option name UCI_ShowWDL ") {
                     wdl = true
                 }
@@ -352,7 +354,10 @@ fn info(s: &str) -> Option<(usize, Line)> {
             mate,
             depth,
             wdl,
-            bound: parts.iter().find(|t| **t=="upperbound" || **t=="lowerbound").map(|v|v.to_string()),
+            bound: parts
+                .iter()
+                .find(|t| **t == "upperbound" || **t == "lowerbound")
+                .map(|v| v.to_string()),
         },
     ))
 }

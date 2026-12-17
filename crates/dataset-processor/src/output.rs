@@ -9,6 +9,7 @@ pub async fn click(client: &Client, sql: &str, data: String) -> Result<String> {
         .post(env::var("CLICKHOUSE_URL")?)
         .basic_auth("neuro", Some(env::var("CLICKHOUSE_PASSWORD")?))
         .query(&[("query", sql), ("wait_end_of_query", "1")])
+        .header(reqwest::header::CONTENT_LENGTH, data.len())
         .body(data)
         .timeout(std::time::Duration::from_secs(25))
         .send()
