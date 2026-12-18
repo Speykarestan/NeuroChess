@@ -97,7 +97,7 @@ async fn ready(State(s): State<App>) -> Reply {
 #[derive(OpenApi)]
 #[openapi(paths(health,ready,auth::login,auth::logout,metrics::status,metrics::prom,
  management::config,management::update,management::profiles,management::save_profile,management::catalog,management::jobs,management::queue,management::control,management::openings,management::models,
- games::create,games::get_game,games::act,games::recent,studies::analysis,studies::calibrate,studies::benchmark,studies::reports),
+ games::create,games::get_game,games::act,games::recent,studies::analysis,studies::coach,studies::calibrate,studies::benchmark,studies::reports),
  components(schemas(Config,chess_core::behavior::Profile,chess_core::behavior::Style,chess_core::Ply,engine_orchestrator::Decision,engine_orchestrator::study::Review,chess_core::evaluation::Quality,engine_orchestrator::dataset::Dataset)),
  modifiers(&Security))]
 struct Contract;
@@ -148,6 +148,7 @@ fn router(s: App, origin: HeaderValue) -> Router {
         .route("/games", get(games::recent).post(games::create))
         .route("/games/{id}", get(games::get_game).post(games::act))
         .route("/analysis", post(studies::analysis))
+        .route("/training/position", post(studies::coach))
         .route("/calibration", post(studies::calibrate))
         .route("/benchmarks", post(studies::benchmark))
         .route("/reports/{kind}", get(studies::reports))

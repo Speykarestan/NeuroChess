@@ -292,6 +292,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/training/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["coach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -301,6 +317,22 @@ export interface components {
             uci?: string | null;
             /** Format: int32 */
             version: number;
+        };
+        /** @enum {string} */
+        Bottom: "white" | "black";
+        Choice: {
+            bound?: string | null;
+            /** Format: int32 */
+            cp?: number | null;
+            /** Format: int32 */
+            mate?: number | null;
+            /**
+             * Format: float
+             * @description Probability over every legal move, not normalized over the three displayed lines.
+             */
+            probability: number;
+            san: string;
+            uci: string;
         };
         Command: {
             action: string;
@@ -377,6 +409,11 @@ export interface components {
             eco: string;
             line: string;
             name: string;
+        };
+        PlayedMove: {
+            /** Format: float */
+            probability: number;
+            san: string;
         };
         Ply: {
             san: string;
@@ -466,6 +503,41 @@ export interface components {
             rating: number;
             /** Format: int64 */
             seed: number;
+        };
+        TrainingAdvice: {
+            bound?: string | null;
+            choices: components["schemas"]["Choice"][];
+            /**
+             * Format: int32
+             * @description Positive values favor the player at the bottom, regardless of board orientation.
+             */
+            cp?: number | null;
+            /** Format: int32 */
+            depth?: number | null;
+            fen: string;
+            last_played?: null | components["schemas"]["PlayedMove"];
+            /** Format: int32 */
+            mate?: number | null;
+            model: string;
+            result: string;
+            terminal?: string | null;
+            /** Format: int32 */
+            version: number;
+            /** @description Stockfish win, draw and loss per thousand, from the bottom player's perspective. */
+            wdl?: number[] | null;
+            your_turn: boolean;
+        };
+        TrainingPosition: {
+            bottom: components["schemas"]["Bottom"];
+            moves: string[];
+            /** Format: int32 */
+            opponent: number;
+            /** @description Independently observed piece placement. Reject a stale history or partial animation. */
+            placement: string;
+            /** Format: int32 */
+            rating: number;
+            /** @description Full starting FEN, followed by the legal main line up to the displayed board. */
+            start: string;
         };
         Trials: {
             /** Format: int32 */
@@ -1056,6 +1128,65 @@ export interface operations {
                 content: {
                     "application/json": Record<string, never>;
                 };
+            };
+        };
+    };
+    coach: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingPosition"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingAdvice"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

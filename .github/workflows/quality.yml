@@ -38,14 +38,24 @@ jobs:
           npm test
           npm run build
           npm audit --audit-level=high
+      - name: Validate bot practice extension
+        working-directory: apps/extension
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+          npm audit --audit-level=high
       - name: Scan dependencies
         run: |
-          docker run --rm -v "$PWD:/src:ro" aquasec/trivy@sha256:cffe3f5161a47a6823fbd23d985795b3ed72a4c806da4c4df16266c02accdd6f fs --db-repository ghcr.io/aquasecurity/trivy-db:2 --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --skip-dirs /src/target --skip-dirs /src/apps/dashboard/node_modules /src
+          docker run --rm -v "$PWD:/src:ro" aquasec/trivy@sha256:cffe3f5161a47a6823fbd23d985795b3ed72a4c806da4c4df16266c02accdd6f fs --db-repository ghcr.io/aquasecurity/trivy-db:2 --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --skip-dirs /src/target --skip-dirs /src/apps/dashboard/node_modules --skip-dirs /src/apps/extension/node_modules /src
       - name: Start the real CPU stack
         run: |
           docker compose up -d --build --wait --wait-timeout 900
           docker compose ps
           python tests/smoke.py --ingest
+          python tests/coach.py
           python tests/restart.py --outage
       - name: Scan application images
         run: |
@@ -59,3 +69,6 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm run test:browser
+      - name: Exercise packaged extension with local engines
+        working-directory: apps/extension
+        run: npm run test:browser

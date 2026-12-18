@@ -1,6 +1,6 @@
 # NeuroChess
 
-NeuroChess is a local chess training and research app. Play a timed game against a rating-conditioned Maia 2 opponent, review a completed PGN with Stockfish, or build empirical profiles from the Lichess archive. Training takes place on the independent board. The browser extension is deferred.
+NeuroChess is a local chess training and research app. Play a timed game against a rating-conditioned Maia 2 opponent, review a completed PGN with Stockfish, or build empirical profiles from the Lichess archive. The optional [React browser extension](apps/extension/README.md) connects Chess.com computer practice to the same local engines. Press Ctrl to see up to three candidate moves, a position evaluation and human move probabilities.
 
 ## Start locally
 
@@ -89,7 +89,7 @@ The optional ignored Rust integration tests require a disposable migrated Postgr
 
 ## Scope and licenses
 
-The tested path uses CPU Rapid and Linux amd64 containers on Windows. The training board plays White. Standard insufficient-material detection has limits for arbitrary locked positions. Experimental behavior settings and small samples do not establish strength equivalence across rating systems. Use this application for independent practice and completed games. Live competitive assistance and third-party board automation are outside the scope.
+The tested path uses CPU Rapid and Linux amd64 containers on Windows. The dashboard training board plays White. The extension treats the bottom color as yours. Standard insufficient-material detection has limits for arbitrary locked positions. Experimental behavior settings and small samples do not establish strength equivalence across rating systems. Use this application for independent practice, supported computer opponents and completed games. Live competitive assistance and third-party board automation are outside the scope.
 
 The project license remains undecided. Before redistribution review all dependency and weight terms, including the following.
 

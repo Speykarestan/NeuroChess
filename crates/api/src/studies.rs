@@ -5,8 +5,29 @@ use chess_core::{
     completed,
     evaluation::{VERSION, estimate},
 };
+use engine_orchestrator::coach::{TrainingAdvice, TrainingPosition};
 use engine_orchestrator::{Player, study};
 use std::collections::BTreeMap;
+
+#[utoipa::path(post,path="/api/v1/training/position",request_body=TrainingPosition,
+ responses((status=200,body=TrainingAdvice),(status=401),(status=403),(status=422),(status=429),(status=503),(status=504)))]
+pub async fn coach(
+    State(s): State<App>,
+    Json(input): Json<TrainingPosition>,
+) -> Reply<TrainingAdvice> {
+    let game = input.replay().map_err(|_| BAD)?;
+    let rt = s.runtime().await;
+    let advice = rt.advise(&game, &input).await.map_err(|error| {
+        match error.downcast_ref::<stockfish_pool::Failure>() {
+            Some(stockfish_pool::Failure::Busy) => BUSY,
+            Some(stockfish_pool::Failure::Timeout) => {
+                Fault(StatusCode::GATEWAY_TIMEOUT, "deadline")
+            }
+            _ => DOWN,
+        }
+    })?;
+    Ok(Json(advice))
+}
 
 async fn record(s: &App, kind: &str, role: Role, mut body: Value) -> Reply {
     let id = Uuid::new_v4();

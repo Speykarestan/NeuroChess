@@ -1,3 +1,4 @@
+pub mod coach;
 pub mod study;
 use anyhow::{Context as _, Result, ensure};
 use chess_core::{
@@ -115,7 +116,13 @@ impl Runtime {
             metrics: Arc::default(),
         })
     }
-    async fn infer(&self, g: &Game, player: &Player<'_>, deadline: Instant) -> Result<Arc<Policy>> {
+    async fn infer(
+        &self,
+        g: &Game,
+        rating: u16,
+        opponent: u16,
+        deadline: Instant,
+    ) -> Result<Arc<Policy>> {
         let key = format!(
             "neurochess:v1:local:policy:{}:{}",
             self.version,
@@ -123,8 +130,8 @@ impl Runtime {
                 "{}|{}|{}|{}",
                 self.model.sha,
                 fen(&g.pos),
-                player.rating,
-                player.opponent
+                rating,
+                opponent
             ))
         );
         if let Some(hit) = self.policy.get(&key).await {
@@ -150,7 +157,7 @@ impl Runtime {
                 let start = Instant::now();
                 let policy = self
                     .model
-                    .predict(g.pos.clone(), player.rating, player.opponent, deadline)
+                    .predict(g.pos.clone(), rating, opponent, deadline)
                     .await?;
                 self.metrics
                     .inference_us
@@ -187,7 +194,10 @@ impl Runtime {
             )
         };
         let deadline = start + Duration::from_millis(ms);
-        let inference = timeout_at(deadline, self.infer(g, &player, deadline));
+        let inference = timeout_at(
+            deadline,
+            self.infer(g, player.rating, player.opponent, deadline),
+        );
         let evaluate = self.pool.search(g, deadline, 4, None, fixed_nodes);
         let (policy, search) = tokio::join!(inference, evaluate);
         let policy = policy.ok().and_then(Result::ok);

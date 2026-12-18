@@ -1,6 +1,6 @@
 # Delivery checklist
 
-Scope includes independent training and completed-game review. The browser extension is deferred by request. Checks below describe local evidence on 17 December 2026. Remote delivery is verified against the Git ref after the final commit.
+The original scope covered independent training and completed-game review. Checks below describe local evidence on 17 December 2026. The subsequent [computer practice extension](../apps/extension/README.md) has its own build and verification instructions. [ADR 0002](architecture/adr/0002-bot-practice-extension.md) records its scope.
 
 - [x] Inspect main, architecture instructions, remote, resources and installed dependencies.
 - [x] Build the locked Rust 2024 workspace in release mode. Validate the single Compose project, all eight service health checks and the three successful one-shot services.
