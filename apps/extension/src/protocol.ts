@@ -4,6 +4,7 @@ export const matches = [
   "https://www.chess.com/play/computer",
   "https://www.chess.com/play/computer?*",
   "https://www.chess.com/play/computer/*",
+  "https://www.chess.com/game/*"
 ];
 export function allowedPage(url?: string) {
   if (!url) return false;
