@@ -6,15 +6,20 @@ import {
   selector,
   listSelector,
   notation,
+  notationOffset,
+  explorerMoves,
   readBoard,
 } from "../src/board";
 import {
   matches,
   allowedPage,
+  lobby,
+  pageContext,
   send,
   position,
   type Position,
 } from "../src/protocol";
+import { reviewBoard, visible } from "../src/review";
 import { Overlay, type Box, type View } from "../src/Overlay";
 import css from "../src/overlay.css?inline";
 
@@ -31,7 +36,11 @@ export default defineContentScript({
   runAt: "document_idle",
   allFrames: false,
   main(ctx) {
-    if (window.top !== window || !allowedPage(location.href)) return;
+    if (
+      window.top !== window ||
+      (!allowedPage(location.href) && !lobby(location.href))
+    )
+      return;
     const tracker = new Tracker();
     const host = document.createElement("neurochess-practice");
     const shadow = host.attachShadow({ mode: "open" });
@@ -57,9 +66,56 @@ export default defineContentScript({
       signature = "",
       placement = "";
     let route = location.pathname;
+    let reviewId: string | undefined;
+    let explorer: string | null = null;
+    let historyVersion = 0;
+    let historyState: "idle" | "loading" | "ready" = "idle";
+    let lastSaved = "";
+    let ply: number | null = null;
+    let saveFailed = false;
+    let writeVersion = 0;
+    function loadHistory() {
+      if (historyState !== "idle") return;
+      const version = historyVersion;
+      historyState = "loading";
+      void send({ type: "loadHistory", reviewId }).then((reply) => {
+        if (disposed || version !== historyVersion) return;
+        if (
+          reply.kind === "history" &&
+          reply.line &&
+          tracker.restore(reply.line)
+        ) {
+          lastSaved = JSON.stringify(reply.line);
+        }
+        historyState = "ready";
+        scan();
+      });
+    }
+    function saveHistory({ start, moves }: Position) {
+      ply = moves.length;
+      const line = { start, moves };
+      const key = JSON.stringify(line);
+      if (key === lastSaved) return;
+      lastSaved = key;
+      const version = ++writeVersion;
+      void send({ type: "saveHistory", reviewId, line }).then((reply) => {
+        if (disposed || version !== writeVersion) return;
+        saveFailed = reply.kind !== "saved";
+        if (saveFailed) lastSaved = "";
+      });
+    }
+    let waitReason: "loading" | "dialog" | null = null;
+    let queued = false;
+    function queueReview(waiting: boolean) {
+      if (queued === waiting) return;
+      queued = waiting;
+      void send({ type: "reviewBadge", waiting });
+    }
     const enabled = () =>
       !disposed &&
       (active || peek) &&
+      !waitReason &&
+      route === location.pathname &&
       allowedPage(location.href) &&
       !document.hidden;
     function layout(force = false) {
@@ -94,7 +150,7 @@ export default defineContentScript({
       const key = Object.values(box).join(",");
       if (force || key !== lastBox) {
         lastBox = key;
-        root.render(<Overlay box={box} view={view} />);
+        root.render(<Overlay box={box} view={view} review={!!reviewId} />);
       }
     }
     function watch() {
@@ -142,29 +198,34 @@ export default defineContentScript({
       pending = true;
       const bottom = snapshot.bottom;
       show({ bottom, loading: true });
-      void send({ type: "analyze", position: snapshot }).then((reply) => {
-        if (generation !== epoch || !enabled() || !board) return;
-        pending = false;
-        const now = readBoard(board);
-        if (
-          !now ||
-          now.placement !== snapshot.placement ||
-          now.bottom !== bottom
-        ) {
-          schedule();
-          return;
-        }
-        if (reply.kind === "analysis") show({ bottom, advice: reply.value });
-        else
-          show({
-            bottom,
-            error: reply.kind === "error" ? reply.error : "unexpected",
-          });
-      });
+      void send({ type: "analyze", position: snapshot, reviewId }).then(
+        (reply) => {
+          if (reviewId && epoch === generation) find();
+          if (generation !== epoch || !enabled() || !board) return;
+          pending = false;
+          const now = readBoard(board);
+          if (
+            !now ||
+            now.placement !== snapshot.placement ||
+            now.bottom !== bottom
+          ) {
+            schedule();
+            return;
+          }
+          if (reply.kind === "analysis") show({ bottom, advice: reply.value });
+          else
+            show({
+              bottom,
+              error: reply.kind === "error" ? reply.error : "unexpected",
+            });
+        },
+      );
     }
     function scan() {
+      if (reviewId || route !== location.pathname) find();
       clearTimeout(debounce);
-      if (!allowedPage(location.href) || !board || document.hidden) {
+      debounce = 0;
+      if (!allowedPage(location.href) || !board || historyState !== "ready") {
         stop();
         return;
       }
@@ -173,7 +234,20 @@ export default defineContentScript({
         stop();
         return;
       }
-      const state = tracker.update(snap, notation(list));
+      const moves = notation(list);
+      const offset = notationOffset(list);
+      const fallback = () => explorerMoves(explorer);
+      let state = tracker.update(
+        snap,
+        moves.length ? moves : fallback(),
+        offset,
+      );
+      if (!state && moves.length) {
+        const other = fallback();
+        if (other.length) state = tracker.update(snap, other);
+      }
+      if (state) saveHistory(state);
+      else ply = null;
       if (!enabled()) return;
       if (!state) {
         invalidate();
@@ -183,8 +257,7 @@ export default defineContentScript({
       display(state);
     }
     function schedule() {
-      clearTimeout(debounce);
-      if (!allowedPage(location.href)) {
+      if (!allowedPage(location.href) || route !== location.pathname) {
         stop();
         return;
       }
@@ -198,7 +271,8 @@ export default defineContentScript({
         )
           invalidate();
       }
-      debounce = window.setTimeout(scan, 110);
+      // Continuous animation/style events must not postpone a scan indefinitely.
+      if (!debounce) debounce = window.setTimeout(scan, 110);
     }
     const mutations = new MutationObserver((records) => {
       if (
@@ -216,32 +290,94 @@ export default defineContentScript({
     function find() {
       if (disposed) return;
       if (route !== location.pathname) {
+        historyVersion++;
+        writeVersion++;
+        historyState = "idle";
+        lastSaved = "";
+        ply = null;
+        saveFailed = false;
         route = location.pathname;
+        queueReview(false);
+        cancelKey();
         active = peek = false;
         tracker.reset();
         stop();
       }
-      const dialog = document.querySelector(
-        "#game-over-modal > :not(style):not(script), #pause-modal > :not(style):not(script)",
+      const page = pageContext(location.href);
+      if (!page) {
+        mutations.disconnect();
+        resize.disconnect();
+        board = list = null;
+        reviewId = undefined;
+        waitReason = null;
+        explorer = null;
+        return;
+      }
+      const dialogs = document.querySelectorAll(
+        "#game-over-modal > :not(style):not(script), #pause-modal > :not(style):not(script), #board-layout-chessboard .game-over-modal-shell-container",
       );
-      const allowed =
-        allowedPage(location.href) && !dialog?.getClientRects().length;
-      const boards = allowed
-        ? [...document.querySelectorAll<HTMLElement>(selector)]
-        : [];
-      const next = boards.length === 1 ? (boards[0] ?? null) : null;
-      const moves = next ? document.querySelector(listSelector) : null;
-      if (next === board && moves === list) return;
+      const href =
+        page?.kind === "review"
+          ? (document
+              .querySelector(
+                '#board-layout-sidebar .eco-opening-component a[href*="/analysis/explorer"]',
+              )
+              ?.getAttribute("href") ?? null)
+          : null;
+      if (explorer !== href) {
+        explorer = href;
+        if (board) schedule();
+      }
+      const previousWait = waitReason;
+      waitReason = null;
+      let next: HTMLElement | null = null,
+        moves: Element | null = null;
+      let nextReview: string | undefined;
+      const covered = [...dialogs].some(visible);
+      if (page?.kind === "practice" && !covered) {
+        const boards = document.querySelectorAll<HTMLElement>(selector);
+        if (boards.length === 1) {
+          next = boards.item(0);
+          moves = document.querySelector(listSelector);
+        }
+      } else if (page?.kind === "review") {
+        const ready = reviewBoard(page.id);
+        if (typeof ready === "string") {
+          waitReason = ready;
+        } else {
+          next = ready.board;
+          moves = ready.list;
+          nextReview = page.id;
+        }
+        // Keep tracking the final move underneath a result dialog.
+        if (covered) waitReason = "dialog";
+      }
+      if (
+        next === board &&
+        moves === list &&
+        reviewId === nextReview &&
+        previousWait === waitReason
+      )
+        return;
       mutations.disconnect();
       resize.disconnect();
-      if (next !== board) {
+      if (
+        next !== board ||
+        reviewId !== nextReview ||
+        previousWait !== waitReason
+      ) {
         cancelKey();
         stop();
-        tracker.reset();
       }
+      reviewId = nextReview;
       board = next;
       list = moves;
       if (!board) return;
+      loadHistory();
+      if (reviewId && queued && !waitReason) {
+        queueReview(false);
+        active = true;
+      }
       mutations.observe(board, {
         subtree: true,
         attributes: true,
@@ -255,13 +391,49 @@ export default defineContentScript({
           childList: true,
           characterData: true,
           attributes: true,
-          attributeFilter: ["data-uci", "data-ply", "data-san", "class"],
+          attributeFilter: [
+            "data-uci",
+            "data-ply",
+            "data-node",
+            "data-figurine",
+            "data-san",
+            "class",
+          ],
         });
       resize.observe(board);
       schedule();
     }
-    const tree = new MutationObserver(find);
-    tree.observe(document.documentElement, { childList: true, subtree: true });
+    const tree = new MutationObserver((changes) => {
+      if (
+        !board &&
+        !waitReason &&
+        route === location.pathname &&
+        !allowedPage(location.href)
+      )
+        return;
+      // Avoid rescanning the sidebar for every piece-animation style update.
+      if (
+        waitReason ||
+        changes.some((change) => change.attributeName !== "style")
+      )
+        find();
+    });
+    tree.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      ...(pageContext(location.href)?.kind !== "practice" && {
+        attributes: true,
+        attributeFilter: [
+          "href",
+          "board-id",
+          "aria-hidden",
+          "hidden",
+          "style",
+          "class",
+          "id",
+        ],
+      }),
+    });
     function cancelKey() {
       clearTimeout(hold);
       candidate = false;
@@ -272,9 +444,14 @@ export default defineContentScript({
     }
     function toggle() {
       cancelKey();
+      find();
+      if (waitReason) {
+        queueReview(!queued);
+        return;
+      }
+      if (!board) return;
       active = !active;
       if (active) {
-        find();
         scan();
       } else stop();
     }
@@ -293,11 +470,13 @@ export default defineContentScript({
       if (e.key !== "Control") {
         cancelKey();
         if (e.key === "Escape" && !interactive(e)) {
+          queueReview(false);
           active = false;
           stop();
         }
         return;
       }
+      if (!e.repeat) find();
       if (
         e.repeat ||
         candidate ||
@@ -305,14 +484,14 @@ export default defineContentScript({
         e.shiftKey ||
         e.metaKey ||
         interactive(e) ||
-        !board
+        (!board && !waitReason)
       )
         return;
       candidate = true;
       hold = window.setTimeout(() => {
         if (!candidate) return;
         candidate = false;
-        if (!active) {
+        if (!active && board) {
           peek = true;
           scan();
         }
@@ -333,6 +512,10 @@ export default defineContentScript({
     window.addEventListener("pointerdown", cancelKey, options);
     window.addEventListener("wheel", cancelKey, options);
     window.addEventListener("popstate", find, options);
+    // The Navigation API can fire before pushState has committed location.href.
+    ctx.addEventListener(window, "wxt:locationchange", () =>
+      ctx.setTimeout(find, 0),
+    );
     window.addEventListener(
       "pageshow",
       () => {
@@ -344,6 +527,7 @@ export default defineContentScript({
     window.addEventListener(
       "pagehide",
       () => {
+        queueReview(false);
         cancelKey();
         stop();
       },
@@ -378,7 +562,7 @@ export default defineContentScript({
       const cmd = parsed.data;
       if (cmd.type === "sync") {
         const snap = board && readBoard(board);
-        if (!snap || !tracker.sync(cmd.fen, snap)) {
+        if (historyState !== "ready" || !snap || !tracker.sync(cmd.fen, snap)) {
           respond({ ok: false });
           return;
         }
@@ -386,12 +570,13 @@ export default defineContentScript({
         invalidate();
         scan();
       }
-      if (cmd.type === "toggle" && board) toggle();
+      if (cmd.type === "toggle") toggle();
       if (cmd.type === "refresh") {
         invalidate();
         scan();
       }
       if (cmd.type === "hide") {
+        queueReview(false);
         active = false;
         cancelKey();
         stop();
@@ -400,7 +585,12 @@ export default defineContentScript({
         ok: true,
         present: !!board,
         active,
+        queued,
+        waitReason,
         sync: view?.error === "sync",
+        ply,
+        saveFailed,
+        review: pageContext(location.href)?.kind === "review",
       });
     };
     chrome.runtime.onMessage.addListener(receive);

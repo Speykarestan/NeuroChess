@@ -4,21 +4,36 @@ export const matches = [
   "https://www.chess.com/play/computer",
   "https://www.chess.com/play/computer?*",
   "https://www.chess.com/play/computer/*",
-  "https://www.chess.com/game/*"
+  "https://www.chess.com/play/online",
+  "https://www.chess.com/play/online?*",
+  "https://www.chess.com/play/online/",
+  "https://www.chess.com/play/online/?*",
+  "https://www.chess.com/game/*",
 ];
-export function allowedPage(url?: string) {
-  if (!url) return false;
+// The lobby can push a numeric game URL without loading a new document.
+// It is only an entry point for navigation, never an analysis context.
+export function lobby(url?: string) {
+  return (
+    !!url && /^https:\/\/www\.chess\.com\/play\/online\/?(?:[?#].*)?$/.test(url)
+  );
+}
+export type PageContext = { kind: "practice" } | { kind: "review"; id: string };
+export function pageContext(url?: string): PageContext | null {
+  if (!url) return null;
   try {
     const u = new URL(url);
-    return (
-      u.origin === "https://www.chess.com" &&
-      !u.username &&
-      !u.password &&
-      /^\/play\/computer(?:\/[a-zA-Z0-9_-]+)?\/?$/.test(u.pathname)
-    );
+    if (u.origin !== "https://www.chess.com" || u.username || u.password)
+      return null;
+    if (/^\/play\/computer(?:\/[a-zA-Z0-9_-]+)?\/?$/.test(u.pathname))
+      return { kind: "practice" };
+    const id = /^\/game\/([1-9]\d{0,19})\/?$/.exec(u.pathname)?.[1];
+    return id ? { kind: "review", id } : null;
   } catch {
-    return false;
+    return null;
   }
+}
+export function allowedPage(url?: string) {
+  return pageContext(url) !== null;
 }
 
 const rating = z.number().int().min(400).max(3000);
@@ -46,6 +61,12 @@ export const position = z.strictObject({
   bottom: side,
 });
 export type Position = z.infer<typeof position>;
+export const historyLine = position.pick({ start: true, moves: true });
+export type HistoryLine = z.infer<typeof historyLine>;
+const reviewId = z
+  .string()
+  .regex(/^[1-9]\d{0,19}$/)
+  .optional();
 const scored = {
   cp: z.number().int().min(-30000).max(30000).nullable(),
   mate: z.number().int().nullable(),
@@ -84,13 +105,27 @@ export const message = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("save"), config: preferences }),
   z.strictObject({ type: z.literal("disconnect") }),
-  z.strictObject({ type: z.literal("analyze"), position }),
+  z.strictObject({ type: z.literal("resume") }),
+  z.strictObject({ type: z.literal("loadHistory"), reviewId }),
+  z.strictObject({
+    type: z.literal("saveHistory"),
+    reviewId,
+    line: historyLine,
+  }),
+  z.strictObject({
+    type: z.literal("analyze"),
+    position,
+    // Kept inside the extension. The worker sends only position and ratings.
+    reviewId,
+  }),
   z.strictObject({ type: z.literal("cancel") }),
+  z.strictObject({ type: z.literal("reviewBadge"), waiting: z.boolean() }),
 ]);
 export type Message = z.infer<typeof message>;
 export const status = z.strictObject({
   connected: z.boolean(),
   online: z.boolean(),
+  localKey: z.boolean(),
   config: preferences,
   until: z.int(),
 });
@@ -104,11 +139,14 @@ export const issues = {
   mismatch: "وضعیت مهره‌ها با تاریخچه سازگار نیست.",
   unexpected: "پاسخ سرور معتبر نیست.",
   cancelled: "تحلیل متوقف شد.",
-  denied: "این صفحه برای تمرین با کامپیوتر نیست.",
+  denied: "تحلیل در این صفحه پشتیبانی نمی‌شود.",
   stale: "افزونه به‌روزرسانی شده است. صفحه را تازه کنید.",
 } as const;
 export type Issue = keyof typeof issues;
 export const reply = z.union([
+  z.strictObject({ kind: z.literal("history"), line: historyLine.nullable() }),
+  z.strictObject({ kind: z.literal("saved") }),
+  z.strictObject({ kind: z.literal("badge") }),
   z.strictObject({ kind: z.literal("status"), value: status }),
   z.strictObject({ kind: z.literal("analysis"), value: advice }),
   z.strictObject({
@@ -130,15 +168,38 @@ export async function send(m: Message): Promise<Reply> {
 }
 export function accepts(
   m: Message,
-  from: { id?: string; url?: string; frameId?: number; tab?: { id?: number } },
+  from: {
+    id?: string;
+    url?: string;
+    frameId?: number;
+    tab?: { id?: number; url?: string };
+  },
   extensionId: string,
 ) {
   if (from.id !== extensionId) return false;
-  if (m.type === "analyze" || m.type === "cancel")
-    return (
-      from.frameId === 0 &&
-      typeof from.tab?.id === "number" &&
-      allowedPage(from.url)
-    );
+  if (
+    m.type === "analyze" ||
+    m.type === "cancel" ||
+    m.type === "reviewBadge" ||
+    m.type === "loadHistory" ||
+    m.type === "saveHistory"
+  ) {
+    if (
+      (!allowedPage(from.url) && !lobby(from.url)) ||
+      from.frameId !== 0 ||
+      typeof from.tab?.id !== "number"
+    )
+      return false;
+    if (m.type === "cancel")
+      return allowedPage(from.url) || allowedPage(from.tab.url);
+    // After pushState Chromium may keep the original document URL in sender.url.
+    // Bind new requests to the browser's current top-level URL when available.
+    const page = pageContext(from.tab.url ?? from.url);
+    if (!page || (lobby(from.url) && page.kind !== "review")) return false;
+    if (m.type === "reviewBadge") return page.kind === "review";
+    return page.kind === "review"
+      ? m.reviewId === page.id
+      : m.reviewId === undefined;
+  }
   return from.url === "chrome-extension://" + extensionId + "/popup.html";
 }

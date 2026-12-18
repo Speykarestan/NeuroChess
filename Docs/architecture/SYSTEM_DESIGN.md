@@ -1,6 +1,6 @@
 # System design
 
-The Axum process owns online play. A separate Rust process consumes approved archives. Both ship in one release image. The React dashboard has its own build and reaches the API through its same-origin Nginx route. The optional [bot practice extension](adr/0002-bot-practice-extension.md) uses a Manifest V3 service worker to call the loopback API. The extension has no access to competitive games.
+The Axum process owns online play. A separate Rust process consumes approved archives. Both ship in one release image. The React dashboard has its own build and reaches the API through its same-origin Nginx route. The optional [practice and analysis extension](adr/0002-bot-practice-extension.md) uses a Manifest V3 service worker to call the loopback API. On numeric game pages it can analyze a visible board on request regardless of game status.
 
 ```mermaid
 flowchart LR

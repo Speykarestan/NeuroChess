@@ -15,7 +15,12 @@ import "./style.css";
 const stateSchema = z.strictObject({
   present: z.boolean(),
   active: z.boolean(),
+  queued: z.boolean(),
+  waitReason: z.enum(["loading", "dialog"]).nullable(),
+  review: z.boolean(),
   sync: z.boolean(),
+  ply: z.int().nonnegative().nullable(),
+  saveFailed: z.boolean(),
   ok: z.literal(true),
 });
 type BoardState = z.infer<typeof stateSchema>;
@@ -110,7 +115,7 @@ function App() {
         <img width="34" height="34" src="/icon/48.png" alt="" />
         <div>
           <h1>NeuroChess</h1>
-          <small>BOT PRACTICE</small>
+          <small>{board?.review ? "GAME ANALYSIS" : "BOT PRACTICE"}</small>
         </div>
         <button
           className="badge"
@@ -132,29 +137,60 @@ function App() {
       </header>
       <section className="lead">
         <div className="headline">
-          <h2>راهنمای تمرین</h2>
+          <h2>{board?.review ? "تحلیل بازی" : "راهنمای تمرین"}</h2>
           <kbd>Ctrl</kbd>
         </div>
-        <p>
-          برای روشن و خاموش کردن فلش‌ها یک بار بزنید. برای نمایش موقت، کلید را
-          نگه دارید.
-        </p>
-        {board?.present ? (
+        {board?.waitReason ? (
+          <p role="status">
+            {board.waitReason === "dialog"
+              ? "پنجرهٔ روی تخته را ببندید."
+              : "منتظر بارگذاری تخته هستیم."}
+            {board.queued && " با آماده شدن تخته، تحلیل نمایش داده می‌شود."}
+          </p>
+        ) : (
+          <p>
+            برای روشن و خاموش کردن فلش‌ها یک بار بزنید. برای نمایش موقت، کلید را
+            نگه دارید.
+          </p>
+        )}
+        {board?.present &&
+          !board.waitReason &&
+          (board.saveFailed ? (
+            <p role="status">ذخیرهٔ محلی تاریخچه انجام نشد.</p>
+          ) : (
+            board.ply !== null && (
+              <p className="hint">
+                تاریخچهٔ خودکار · {board.ply.toLocaleString("fa-IR")} نیم‌حرکت
+              </p>
+            )
+          ))}
+        {board?.present || board?.waitReason ? (
           <button
             className="primary"
-            disabled={!connected || busy || !online}
+            disabled={
+              busy ||
+              (!board.queued && !board.active && (!connected || !online))
+            }
             onClick={async () => setBoard(await command("toggle"))}
           >
-            {board.active ? "پنهان کردن راهنما" : "نمایش روی صفحه"}
+            {board.waitReason
+              ? board.queued
+                ? "لغو نمایش خودکار"
+                : "نمایش پس از آماده شدن تخته"
+              : board.active
+                ? "پنهان کردن راهنما"
+                : "نمایش روی صفحه"}
           </button>
         ) : (
-          <a
-            target="_blank"
-            rel="noreferrer"
-            href="https://www.chess.com/play/computer"
-          >
-            باز کردن بازی با کامپیوتر ↗
-          </a>
+          !board?.review && (
+            <a
+              target="_blank"
+              rel="noreferrer"
+              href="https://www.chess.com/play/computer"
+            >
+              باز کردن بازی با کامپیوتر ↗
+            </a>
+          )
         )}
       </section>
       <form onSubmit={submit}>
@@ -187,7 +223,23 @@ function App() {
           درصد هر حرکت، احتمال انتخاب آن توسط بازیکنی با ریتینگ شماست. امتیاز
           مثبت به نفع سمت پایین است.
         </p>
-        {!connected && (
+        {status?.localKey &&
+          !dirty &&
+          (connected ? (
+            <p className="hint">
+              اتصال با کلید محلی به‌صورت خودکار تمدید می‌شود.
+            </p>
+          ) : (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void run({ type: "resume" })}
+            >
+              اتصال با کلید محلی
+            </button>
+          ))}
+        {!busy && !connected && (
           <label>
             کلید اپراتور
             <input
@@ -244,7 +296,7 @@ function App() {
               disabled={busy}
               onClick={() => void run({ type: "disconnect" })}
             >
-              خروج از حساب
+              {status?.localKey ? "خروج و توقف اتصال خودکار" : "خروج از حساب"}
             </button>
           )}
         </details>
@@ -275,7 +327,7 @@ function App() {
         </details>
       )}
       {message && <div role="status">{message}</div>}
-      <footer>فقط تمرین با ربات · بدون اجرای خودکار حرکت</footer>
+      <footer>فقط در موقعیت‌هایی که استفاده از موتور مجاز است.</footer>
     </main>
   );
 }

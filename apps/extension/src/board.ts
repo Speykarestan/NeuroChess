@@ -1,5 +1,5 @@
 import { Chess, DEFAULT_POSITION, type Square } from "chess.js";
-import { position, type Position } from "./protocol";
+import { position, type HistoryLine, type Position } from "./protocol";
 export const selector = "wc-chess-board#board-play-computer";
 export const listSelector =
   'wc-simple-move-list[board-id="board-play-computer"]';
@@ -125,8 +125,9 @@ const symbol: Record<string, string> = {
 export function notation(list: Element | null): string[] {
   if (!list) return [];
   for (const query of [
-    "[data-ply]",
+    ".node.main-line-ply",
     "[data-uci]",
+    "[data-ply]:not([data-move-list-el=timestamp])",
     ".node",
     ".move-text",
     ".move .white,.move .black",
@@ -134,8 +135,16 @@ export function notation(list: Element | null): string[] {
     const nodes = list.querySelectorAll(query);
     if (nodes.length === 0) continue;
     if (nodes.length > 512) return [];
-    return [...nodes].map((node) => {
-      const piece = node.querySelector(".move-text") ?? node;
+    // The exported score sheet keeps all future moves while stepping back.
+    // Stop at the selected ply so repetitions keep the right move history.
+    const line = [...nodes];
+    const selected = line.findIndex((node) =>
+      node.querySelector(".node-highlight-content.selected"),
+    );
+    if (selected >= 0) line.length = selected + 1;
+    return line.map((node) => {
+      const piece =
+        node.querySelector(".node-highlight-content, .move-text") ?? node;
       return (
         node.getAttribute("data-uci") ||
         node.getAttribute("data-san") ||
@@ -151,6 +160,41 @@ export function notation(list: Element | null): string[] {
   return [];
 }
 
+// A virtualized move list can start part-way through the game.
+export function notationOffset(list: Element | null) {
+  const node = list
+    ?.querySelector(".node.main-line-ply")
+    ?.getAttribute("data-node");
+  return Number(/^0-(\d{1,3})$/.exec(node ?? "")?.[1] ?? 0);
+}
+
+// Some layouts keep the local opening explorer link when the Moves tab closes.
+// Only parse its SAN. Never visit the link or trust its position without replay.
+export function explorerMoves(href: string | null): string[] {
+  if (!href || href.length > 12000) return [];
+  try {
+    const url = new URL(href, "https://www.chess.com");
+    if (
+      url.origin !== "https://www.chess.com" ||
+      url.pathname !== "/analysis/explorer"
+    )
+      return [];
+    const san = url.searchParams.get("moveList")?.trim();
+    if (!san) return [];
+    const moves = san.split(/\s+/);
+    if (
+      moves.length > 512 ||
+      moves.some(
+        (move) => move.length > 20 || !/^[a-h1-8KQRBNOx0=+#-]+$/.test(move),
+      )
+    )
+      return [];
+    return moves;
+  } catch {
+    return [];
+  }
+}
+
 function field(game: Chess) {
   return game.fen().split(" ")[0] ?? "";
 }
@@ -162,9 +206,13 @@ function apply(line: Line, token: string) {
   const move = line.game.move(token);
   line.moves.push(move.lan);
 }
-function replay(steps: string[], target: string): Line | null {
-  const line = initial();
-  let at = target === startPlacement ? 0 : -1;
+function replay(
+  steps: string[],
+  target: string,
+  start = DEFAULT_POSITION,
+): Line | null {
+  const line = initial(start);
+  let at = target === field(line.game) ? 0 : -1;
   for (const token of steps) {
     try {
       apply(line, token);
@@ -216,15 +264,35 @@ function advance(line: Line, target: string): boolean {
 export class Tracker {
   private line = initial();
   private lastNotation = "";
-  private previous: Position[] = [];
+  private saved?: HistoryLine;
   private snapshot(bottom: Side): Position {
     const { start, moves, game } = this.line;
+    if (
+      !this.saved ||
+      this.saved.start !== start ||
+      moves.length >= this.saved.moves.length ||
+      moves.some((move, index) => this.saved?.moves[index] !== move)
+    ) {
+      this.saved = { start, moves: moves.slice() };
+    }
     return { start, moves: moves.slice(), placement: field(game), bottom };
   }
   reset() {
     this.line = initial();
     this.lastNotation = "";
-    this.previous = [];
+    this.saved = undefined;
+  }
+  restore(history: HistoryLine) {
+    try {
+      const line = initial(history.start);
+      for (const token of history.moves) apply(line, token);
+      this.line = line;
+      this.saved = { start: line.start, moves: line.moves.slice() };
+      this.lastNotation = "";
+      return true;
+    } catch {
+      return false;
+    }
   }
   sync(fen: string, snap: Snapshot) {
     const start = fen.trim();
@@ -239,12 +307,23 @@ export class Tracker {
       return false;
     }
   }
-  update(snap: Snapshot, steps: string[]): Position | null {
+  update(snap: Snapshot, steps: string[], offset = 0): Position | null {
     const { placement: target, bottom } = snap;
+    let start = DEFAULT_POSITION;
+    if (offset > 0) {
+      if (
+        this.saved &&
+        offset <= this.saved.moves.length &&
+        offset + steps.length <= 512
+      ) {
+        start = this.saved.start;
+        steps = this.saved.moves.slice(0, offset).concat(steps);
+      } else steps = [];
+    }
     const notationKey = steps.join(" ");
     const changed = notationKey !== this.lastNotation;
     if (steps.length && (changed || field(this.line.game) !== target)) {
-      const rebuilt = replay(steps, target);
+      const rebuilt = replay(steps, target, start);
       if (rebuilt && (rebuilt.moves.length || target === startPlacement)) {
         this.line = rebuilt;
         this.lastNotation = notationKey;
@@ -252,14 +331,18 @@ export class Tracker {
       }
     }
     if (field(this.line.game) === target) {
-      if (target === startPlacement && changed && !steps.length) this.reset();
       return this.snapshot(bottom);
     }
     if (this.line.moves.length < 512) {
-      const before = this.snapshot(bottom);
       if (advance(this.line, target) && this.line.moves.length <= 512) {
-        this.previous.push(before);
-        if (this.previous.length > 32) this.previous.shift();
+        this.lastNotation = notationKey;
+        return this.snapshot(bottom);
+      }
+    }
+    if (this.saved) {
+      const restored = replay(this.saved.moves, target, this.saved.start);
+      if (restored) {
+        this.line = restored;
         this.lastNotation = notationKey;
         return this.snapshot(bottom);
       }
@@ -269,13 +352,6 @@ export class Tracker {
       return this.snapshot(bottom);
     }
     if (snap.fen && this.sync(snap.fen, snap)) return this.snapshot(bottom);
-    const prior = this.previous.findLast((p) => p.placement === target);
-    if (prior) {
-      const restored = initial(prior.start);
-      for (const token of prior.moves) apply(restored, token);
-      this.line = restored;
-      return this.snapshot(bottom);
-    }
     return null;
   }
 }

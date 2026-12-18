@@ -202,14 +202,22 @@ function Balance({ a, bottom }: { a: Advice; bottom: Side }) {
     </div>
   );
 }
-export function Overlay({ box, view }: { box: Box; view: View }) {
+export function Overlay({
+  box,
+  view,
+  review,
+}: {
+  box: Box;
+  view: View;
+  review: boolean;
+}) {
   const { compact, mini, style } = dock(box);
   const { advice: a, bottom, error } = view;
   const errorText =
     error === "sync"
       ? "تاریخچه کافی نیست. از افزونه FEN را وارد کنید."
       : error === "waiting"
-        ? "منتظر صفحهٔ تمرین…"
+        ? "منتظر بارگذاری تخته…"
         : error
           ? issues[error]
           : null;
@@ -230,7 +238,10 @@ export function Overlay({ box, view }: { box: Box; view: View }) {
           <span dir="ltr" className="brand">
             <i /> NeuroChess
           </span>
-          <span>{a?.depth ? "عمق " + a.depth : "تمرین با ربات"}</span>
+          <span>
+            {review ? "تحلیل بازی" : "تمرین با ربات"}
+            {a?.depth ? " · عمق " + a.depth : ""}
+          </span>
         </header>
         {!a ? (
           <div className={error ? "feedback warn" : "feedback"}>
@@ -265,7 +276,16 @@ export function Overlay({ box, view }: { box: Box; view: View }) {
               </>
             ) : (
               <div className="feedback">
-                {a.terminal ? "پایان بازی · " + a.result : "نوبت حریف است"}
+                {a.terminal ? (
+                  <>
+                    پایان بازی · <b dir="ltr">{a.result}</b>
+                    {review && !mini && " · یک حرکت به عقب برگردید"}
+                  </>
+                ) : review ? (
+                  "نوبت حریف در این موقعیت"
+                ) : (
+                  "نوبت حریف است"
+                )}
               </div>
             )}
             <footer>

@@ -1,6 +1,6 @@
 # NeuroChess
 
-NeuroChess is a local chess training and research app. Play a timed game against a rating-conditioned Maia 2 opponent, review a completed PGN with Stockfish, or build empirical profiles from the Lichess archive. The optional [React browser extension](apps/extension/README.md) connects Chess.com computer practice to the same local engines. Press Ctrl to see up to three candidate moves, a position evaluation and human move probabilities.
+NeuroChess is a local chess training and research app. Play a timed game against a rating-conditioned Maia 2 opponent, review a completed PGN with Stockfish, or build empirical profiles from the Lichess archive. The optional [React browser extension](apps/extension/README.md) connects Chess.com computer practice and numeric game pages to the same local engines. Press Ctrl to see up to three candidate moves, a position evaluation and human move probabilities.
 
 ## Start locally
 
